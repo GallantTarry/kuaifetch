@@ -1,0 +1,2 @@
+# kuaifetch
+good for fetch
