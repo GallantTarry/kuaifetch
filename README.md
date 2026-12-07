@@ -49,7 +49,7 @@
 const controller = new AbortController();
 setTimeout(() => controller.abort(), 10000);
 
-const res = await fetch('[https://jsonplaceholder.typicode.com/posts](https://jsonplaceholder.typicode.com/posts)', {
+const res = await fetch('https://jsonplaceholder.typicode.com/posts', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ title: '你好', body: '存进服务器硬盘！' }),
@@ -64,7 +64,7 @@ const result = await res.json();
 ```js
 import kf from './kuaifetch.js';
 
-const result = await kf.post('[https://jsonplaceholder.typicode.com/posts](https://jsonplaceholder.typicode.com/posts)', {
+const result = await kf.post('https://jsonplaceholder.typicode.com/posts', {
   title: '你好',
   body: '存进服务器硬盘！',
 });
@@ -90,7 +90,7 @@ const result = await kf.post('[https://jsonplaceholder.typicode.com/posts](https
   <pre id="output">等待点击...</pre>
 
   <script type="module">
-    import kf from '[https://cdn.jsdelivr.net/gh/GallantTarry/kuaifetch@main/kuaifetch.js](https://cdn.jsdelivr.net/gh/GallantTarry/kuaifetch@main/kuaifetch.js)';
+    import kf from 'https://cdn.jsdelivr.net/gh/GallantTarry/kuaifetch@main/kuaifetch.js';
 
     document.getElementById('btn').onclick = async () => {
       const output = document.getElementById('output');
@@ -98,7 +98,7 @@ const result = await kf.post('[https://jsonplaceholder.typicode.com/posts](https
 
       try {
         // 最简用法：像原生 fetch 一样直接调 kf(url)
-        const user = await kf('[https://jsonplaceholder.typicode.com/users/1](https://jsonplaceholder.typicode.com/users/1)');
+        const user = await kf('https://jsonplaceholder.typicode.com/users/1');
         output.textContent = JSON.stringify(user, null, 2);
       } catch (err) {
         output.textContent = `出错了（状态码 ${err.status}）：${err.message}`;
@@ -116,7 +116,7 @@ const result = await kf.post('[https://jsonplaceholder.typicode.com/posts](https
 ```js
 import kf from './kuaifetch.js';
 
-const quote = await kf('[https://api.github.com/zen](https://api.github.com/zen)');
+const quote = await kf('https://api.github.com/zen');
 console.log(quote);
 ```
 
@@ -128,10 +128,10 @@ console.log(quote);
 
 ```js
 // 最简写法：直接调用 kf(url)
-const user = await kf('[https://jsonplaceholder.typicode.com/users/1](https://jsonplaceholder.typicode.com/users/1)');
+const user = await kf('https://jsonplaceholder.typicode.com/users/1');
 
 // 自动拼成 ?page=1&limit=20（null / undefined 自动跳过）
-const list = await kf('[https://jsonplaceholder.typicode.com/posts](https://jsonplaceholder.typicode.com/posts)', {
+const list = await kf('https://jsonplaceholder.typicode.com/posts', {
   params: { page: 1, limit: 20, keyword: null },
 });
 ```
@@ -140,13 +140,13 @@ const list = await kf('[https://jsonplaceholder.typicode.com/posts](https://json
 
 ```js
 // 提交对象，自动转 JSON 并加 Content-Type
-const created = await kf.post('[https://jsonplaceholder.typicode.com/posts](https://jsonplaceholder.typicode.com/posts)', {
+const created = await kf.post('https://jsonplaceholder.typicode.com/posts', {
   title: '我的第一篇文章',
   body: '你好世界',
 });
 
 // 删除数据（提供 del 极简写法）
-await kf.del('[https://jsonplaceholder.typicode.com/posts/1](https://jsonplaceholder.typicode.com/posts/1)');
+await kf.del('https://jsonplaceholder.typicode.com/posts/1');
 ```
 
 ### 3. 上传文件 & 下载二进制图片/PDF
@@ -158,7 +158,7 @@ form.append('avatar', fileInput.files[0]);
 await kf.post('http://localhost:3000/api/upload', form);
 
 // 下载真实图片或 PDF：传 responseType: 'blob'，二进制不乱码
-const blob = await kf('[https://httpbin.org/image/png](https://httpbin.org/image/png)', { responseType: 'blob' });
+const blob = await kf('https://httpbin.org/image/png', { responseType: 'blob' });
 const imgUrl = URL.createObjectURL(blob);
 ```
 
@@ -168,7 +168,7 @@ const imgUrl = URL.createObjectURL(blob);
 const ac = new AbortController();
 
 // 传 responseType: 'raw' 直接拿原始流，边收边显示
-const res = await kf('[https://httpbin.org/stream/3](https://httpbin.org/stream/3)', {
+const res = await kf('https://httpbin.org/stream/3', {
   responseType: 'raw',
   signal: ac.signal, // 随时可调用 ac.abort() 停止生成
 });
@@ -187,7 +187,7 @@ while (true) {
 ```js
 try {
   // 遇到断网、超时、429 或 5xx 自动重试 2 次；单次限时 3 秒
-  const data = await kf('[https://httpbin.org/delay/5](https://httpbin.org/delay/5)', {
+  const data = await kf('https://httpbin.org/delay/5', {
     timeout: 3000,
     retry: 2,
   });
