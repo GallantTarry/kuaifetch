@@ -1,0 +1,17 @@
+# IDE / 编辑器配置
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+
+# 依赖与日志
+node_modules/
+npm-debug.log*
+*.log
+
+# 操作系统缓存
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,33 @@
+{
+  "name": "kuaifetch",
+  "version": "1.0.0",
+  "description": "A tiny, zero-dependency fetch wrapper with timeout, JSON handling, and structured errors.",
+  "type": "module",
+  "main": "./kuaifetch.js",
+  "types": "./kuaifetch.d.ts",
+  "exports": {
+    ".": {
+      "types": "./kuaifetch.d.ts",
+      "import": "./kuaifetch.js"
+    }
+  },
+  "files": [
+    "kuaifetch.js",
+    "kuaifetch.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test.mjs"
+  },
+  "keywords": [
+    "fetch",
+    "http",
+    "request",
+    "lightweight",
+    "zero-dependency"
+  ],
+  "author": "TuKuai",
+  "license": "MIT",
+  "sideEffects": false
+}
