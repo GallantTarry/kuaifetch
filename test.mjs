@@ -6,10 +6,22 @@ import kf from './kuaifetch.js';
 let server;
 let baseURL;
 let flakyCount = 0;
+let flakyPostCount = 0;
+let slowCount = 0;
+let badJsonCount = 0;
 
 before(async () => {
   server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+
+    if (req.method === 'GET' && url.pathname === '/api') {
+      res.writeHead(200, { 'Content-Type': 'Application/JSON; charset=utf-8' });
+      res.end(JSON.stringify({
+        root: true,
+        page: url.searchParams.get('page'),
+      }));
+      return;
+    }
 
     if (req.method === 'GET' && url.pathname === '/api/users') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -60,7 +72,13 @@ before(async () => {
 
     if (req.method === 'GET' && url.pathname === '/api/error-json') {
       res.writeHead(400, { 'Content-Type': 'application/json', 'X-Trace-Id': 'err-400' });
-      res.end(JSON.stringify({ message: '参数格式错误', code: 'BAD_PARAM' }));
+      res.end(JSON.stringify({ message: 'Invalid parameter', code: 'BAD_PARAM' }));
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/error-nested') {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Invalid API key', type: 'auth_error' } }));
       return;
     }
 
@@ -70,7 +88,15 @@ before(async () => {
       return;
     }
 
+    if (req.method === 'GET' && url.pathname === '/api/bad-json') {
+      badJsonCount += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('not-valid-json{{{');
+      return;
+    }
+
     if (req.method === 'GET' && url.pathname === '/api/slow') {
+      slowCount += 1;
       const timer = setTimeout(() => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true }));
@@ -93,8 +119,8 @@ before(async () => {
 
     if (req.method === 'GET' && url.pathname === '/api/stream') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
-      res.write('你好，');
-      setTimeout(() => res.end('土块！'), 40);
+      res.write('Hello, ');
+      setTimeout(() => res.end('TuKuai!'), 40);
       return;
     }
 
@@ -110,43 +136,36 @@ before(async () => {
       return;
     }
 
+    if (req.method === 'POST' && url.pathname === '/api/flaky-post') {
+      flakyPostCount += 1;
+      if (flakyPostCount < 3) {
+        res.writeHead(503, { 'Content-Type': 'text/plain' });
+        res.end('Service Unavailable');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ recovered: true, tries: flakyPostCount }));
+      return;
+    }
+
     res.writeHead(404);
     res.end('Not Found');
   });
 
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
-  baseURL = `http://127.0.0.1:${port}/api`;
+  baseURL = `http://127.0.0.1:${port}/api`; });  after(() => { server.closeAllConnections?.(); server.close(); });  describe('KuaiFetch offline unit tests', () => { it('1. Direct calls kf(url) and kf(url, { method, body })', async () => { const user = await kf(`${baseURL}/users`, { params: { page: 1 } });
+  assert.equal(user.page, '1');
+
+  const created = await kf(`${baseURL}/posts`, { method: 'POST', body: { title: 'direct' }, }); assert.equal(created.id, 101); assert.deepEqual(created.received, { title: 'direct' }); });  it('2. GET appends params and skips null/undefined', async () => { const data = await kf.get(`${baseURL}/users`, {
+  params: { page: 2, keyword: 'tukuai', empty: null, skip: undefined },
+});
+  assert.equal(data.page, '2');
+  assert.equal(data.keyword, 'tukuai');
+  assert.equal(data.hasEmpty, false);
 });
 
-after(() => {
-  server.closeAllConnections?.();
-  server.close();
-});
-
-describe('kf 极简全能测试', () => {
-  it('1. 直接调用 kf(url) 和 kf(url, { method, body })', async () => {
-    const user = await kf(`${baseURL}/users`, { params: { page: 1 } });
-    assert.equal(user.page, '1');
-
-    const created = await kf(`${baseURL}/posts`, {
-      method: 'POST',
-      body: { title: 'direct' },
-    });
-    assert.equal(created.id, 101);
-    assert.deepEqual(created.received, { title: 'direct' });
-  });
-
-  it('2. GET 请求自动拼接 params 并过滤 null/undefined', async () => {
-    const data = await kf.get(`${baseURL}/users`, {
-      params: { page: 2, keyword: 'tukuai', empty: null, skip: undefined },
-    });
-    assert.equal(data.page, '2');
-    assert.equal(data.keyword, 'tukuai');
-    assert.equal(data.hasEmpty, false);
-  });
-
-  it('3. POST 自动将普通对象转为 JSON 并设置 Content-Type', async () => {
+  it('3. POST serializes plain objects to JSON and sets Content-Type', async () => {
     const api = kf.create({ baseURL });
     const res = await api.post('/posts', { title: 'Hello', count: 3 });
     assert.equal(res.id, 101);
@@ -154,7 +173,7 @@ describe('kf 极简全能测试', () => {
     assert.deepEqual(res.received, { title: 'Hello', count: 3 });
   });
 
-  it('4. 上传 FormData 时保持 multipart/form-data 不被覆盖', async () => {
+  it('4. Uploading FormData preserves multipart/form-data', async () => {
     const api = kf.create({ baseURL });
     const form = new FormData();
     form.append('name', 'demo.txt');
@@ -163,54 +182,56 @@ describe('kf 极简全能测试', () => {
     assert.ok(res.size > 0);
   });
 
-  it('5. 正确处理 204 空响应（含 del 简写）和纯文本响应', async () => {
+  it('5. Handles 204 empty responses (including del alias) and plain text', async () => {
     const api = kf.create({ baseURL });
     assert.equal(await api.del('/items/1'), null);
     assert.equal(await api('/text'), 'hello kuaifetch');
   });
 
-  it('6. 非 2xx 抛出结构化 kf.Error（保留 status、headers 和 message）', async () => {
+  it('6. Non-2xx throws structured kf.Error with status, headers, and message', async () => {
     const api = kf.create({ baseURL });
     await assert.rejects(
-      () => api('/error-json'),
-      (err) => {
-        assert.ok(err instanceof kf.Error);
-        assert.equal(err.status, 400);
-        assert.equal(err.message, '参数格式错误');
-        assert.equal(err.data.code, 'BAD_PARAM');
-        assert.equal(err.headers.get('x-trace-id'), 'err-400');
-        return true;
-      }
+        () => api('/error-json'),
+        (err) => {
+          assert.ok(err instanceof kf.Error);
+          assert.equal(err.status, 400);
+          assert.equal(err.message, 'Invalid parameter');
+          assert.equal(err.data.code, 'BAD_PARAM');
+          assert.equal(err.headers.get('x-trace-id'), 'err-400');
+          return true;
+        }
     );
   });
 
-  it('7. 遇到 502 HTML 报错页时安全降级，不抛出 SyntaxError', async () => {
+  it('7. 502 HTML error pages fall back to text without SyntaxError', async () => {
     const api = kf.create({ baseURL });
     await assert.rejects(
-      () => api('/error-html'),
-      (err) => {
-        assert.ok(err instanceof kf.Error);
-        assert.equal(err.status, 502);
-        assert.match(err.data, /502 Bad Gateway/);
-        return true;
-      }
+        () => api('/error-html'),
+        (err) => {
+          assert.ok(err instanceof kf.Error);
+          assert.equal(err.status, 502);
+          assert.equal(err.message, 'HTTP 502 Bad Gateway');
+          assert.match(err.data, /502 Bad Gateway/);
+          return true;
+        }
     );
   });
 
-  it('8. 请求超过 timeout 自动熔断并提示超时', async () => {
+  it('8. Aborts requests exceeding timeout with a timeout message', async () => {
     const api = kf.create({ baseURL, timeout: 60 });
     await assert.rejects(
-      () => api('/slow'),
-      (err) => {
-        assert.ok(err instanceof kf.Error);
-        assert.equal(err.status, 0);
-        assert.match(err.message, /请求超时/);
-        return true;
-      }
+        () => api('/slow'),
+        (err) => {
+          assert.ok(err instanceof kf.Error);
+          assert.equal(err.status, 0);
+          assert.match(err.message, /Request timed out/);
+          assert.ok(err.cause);
+          return true;
+        }
     );
   });
 
-  it('9. onRequest 注入 Token & onError 全局捕获错误', async () => {
+  it('9. onRequest injects auth header & onError catches errors globally', async () => {
     let caughtError = null;
     const api = kf.create({
       baseURL,
@@ -229,7 +250,7 @@ describe('kf 极简全能测试', () => {
     assert.equal(caughtError.status, 400);
   });
 
-  it('10. 支持二进制下载（blob & arrayBuffer）不损坏字节', async () => {
+  it('10. Binary downloads (blob & arrayBuffer) preserve bytes', async () => {
     const api = kf.create({ baseURL });
     const buf = await api('/file.bin', { responseType: 'arrayBuffer' });
     assert.deepEqual([...new Uint8Array(buf)], [0x89, 0x50, 0x4e, 0x47]);
@@ -238,7 +259,7 @@ describe('kf 极简全能测试', () => {
     assert.equal(blob.size, 4);
   });
 
-  it('11. 支持 HEAD 探测与 raw 流式逐块读取', async () => {
+  it('11. Supports HEAD requests and raw chunked streaming', async () => {
     const api = kf.create({ baseURL });
     const headRes = await api.head('/file.bin');
     assert.equal(headRes.headers.get('x-file-name'), 'demo.bin');
@@ -252,10 +273,11 @@ describe('kf 极简全能测试', () => {
       if (done) break;
       full += decoder.decode(value, { stream: true });
     }
-    assert.equal(full, '你好，土块！');
+    full += decoder.decode();
+    assert.equal(full, 'Hello, TuKuai!');
   });
 
-  it('12. 支持弱网 / 5xx 自动重试直到成功', async () => {
+  it('12. Retries transient 5xx responses until success', async () => {
     flakyCount = 0;
     const api = kf.create({ baseURL });
     const res = await api('/flaky', { retry: 2, retryDelay: 20 });
@@ -263,18 +285,92 @@ describe('kf 极简全能测试', () => {
     assert.equal(res.tries, 3);
   });
 
-  it('13. 支持外部 AbortController 手动取消（不误判超时、不触发重试）', async () => {
-    const api = kf.create({ baseURL, retry: 2 });
+  it('13. External AbortController cancels without triggering retry', async () => {
+    slowCount = 0;
+    const api = kf.create({ baseURL, retry: 2, retryDelay: 20 });
     const ac = new AbortController();
     setTimeout(() => ac.abort(), 30);
 
     await assert.rejects(
-      () => api('/slow', { signal: ac.signal }),
-      (err) => {
-        assert.ok(err instanceof kf.Error);
-        assert.equal(err.message, '请求已取消');
-        return true;
-      }
+        () => api('/slow', { signal: ac.signal }),
+        (err) => {
+          assert.ok(err instanceof kf.Error);
+          assert.equal(err.message, 'Request aborted');
+          return true;
+        }
     );
+    assert.equal(slowCount, 1);
+  });
+
+  it('14. Extracts nested error.message payloads instead of [object Object]', async () => {
+    const api = kf.create({ baseURL });
+    await assert.rejects(
+        () => api('/error-nested'),
+        (err) => {
+          assert.ok(err instanceof kf.Error);
+          assert.equal(err.status, 401);
+          assert.equal(err.message, 'Invalid API key');
+          return true;
+        }
+    );
+  });
+
+  it('15. Clears default Content-Type when uploading FormData', async () => {
+    const api = kf.create({
+      baseURL,
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const form = new FormData();
+    form.append('file', 'hello.txt');
+    const res = await api.post('/upload', form);
+    assert.match(res.contentType, /multipart\/form-data/);
+    assert.ok(res.size > 0);
+  });
+
+  it('16. Does not retry POST by default unless retryMethods includes POST', async () => {
+    flakyPostCount = 0;
+    const api = kf.create({ baseURL, retry: 2, retryDelay: 20 });
+
+    await assert.rejects(
+        () => api.post('/flaky-post', { order: 1 }),
+        (err) => {
+          assert.ok(err instanceof kf.Error);
+          assert.equal(err.status, 503);
+          return true;
+        }
+    );
+    assert.equal(flakyPostCount, 1);
+
+    flakyPostCount = 0;
+    const res = await api.post('/flaky-post', { order: 1 }, { retryMethods: ['POST'] });
+    assert.equal(res.recovered, true);
+    assert.equal(res.tries, 3);
+  });
+
+  it('17. Preserves HTTP status and skips retry on invalid JSON with responseType: json', async () => {
+    badJsonCount = 0;
+    const api = kf.create({ baseURL, retry: 2, retryDelay: 20 });
+
+    await assert.rejects(
+        () => api('/bad-json', { responseType: 'json' }),
+        (err) => {
+          assert.ok(err instanceof kf.Error);
+          assert.equal(err.status, 200);
+          assert.match(err.message, /Failed to parse JSON response/);
+          assert.ok(err.cause instanceof SyntaxError);
+          return true;
+        }
+    );
+    assert.equal(badJsonCount, 1);
+  });
+
+  it('18. Handles empty path, ?query with baseURL, and uppercase Content-Type', async () => {
+    const api = kf.create({ baseURL });
+    const res1 = await api('');
+    assert.equal(res1.root, true);
+
+    const res2 = await api('?page=9');
+    assert.equal(res2.root, true);
+    assert.equal(res2.page, '9');
   });
 });

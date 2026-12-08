@@ -1,7 +1,9 @@
 # ⚡ KuaiFetch (`kf`)
 
-> **装在网页里的“自动收发室”**——约 100 行源码、0 第三方依赖，完全替代原生 `fetch`。  
-> 只需要记住两个字母 **`kf`**，就能帮你面前的电脑或手机，安全、极简地和远方服务器交换任何数据。
+English | [简体中文](./README.zh-CN.md)
+
+> **An automatic "mailroom" built for the web** — ~150 lines of source code, zero dependencies, a drop-in upgrade over native `fetch`.  
+> Remember just two letters — **`kf`** — to exchange data safely and cleanly between browsers/Node.js and remote servers.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#)
@@ -9,42 +11,45 @@
 
 ---
 
-## 💡 抛开代码：它到底在真实世界里干什么？
+## 💡 Beyond the Code: What Does It Actually Do?
 
-互联网的本质其实特别简单：**两台隔着网线或 Wi-Fi 的电脑在互相传小纸条**。
+At its core, the web is simple: **two computers connected over a network passing notes back and forth**.
 
-当你打开一个网页时，网页文件（HTML / CSS）会被下载到**你的电脑或手机内存**里运行。它就像一张画好了精美边框的空白表格——本身没有活数据，所有会实时变化的数据，全存在**远方机房服务器的硬盘里**。
+When you open a web page, its HTML and CSS are downloaded into **your browser's memory**. It is a beautifully styled blank template—all live, dynamic data lives on **remote servers**.
 
-```text
-┌──────────────────────┐                            ┌──────────────────────┐
-│   💻 你的电脑 / 手机   │ ── 要数据 / 存数据 (Wi-Fi) ─▶ │   🖥️ 远方服务器硬盘   │
-│  (网页界面，负责展示)  │ ◀─── 返回最新数据 / 回执 ─── │  (数据库，负责存数据)  │
-└──────────────────────┘                            └──────────────────────┘
-                                     ▲
-                          kf 就是中间的“自动收发室”
+```mermaid
+flowchart LR
+    A["💻 Your PC / Phone<br/>Web UI & Presentation"]
+    B(["⚡ kf<br/>Automatic Mailroom"])
+    C[("🖥️ Remote Server<br/>API & Database")]
+
+    A -- "Fetch / Save" --> B
+    B -- "Timeout & Smart Retry" --> C
+    C -- "Data / Receipt" --> B
+    B -- "Auto-Parse & KuaiError" --> A
 ```
 
-`kf` 每天就帮你干这两件事：
+`kf` handles both directions effortlessly:
 
-1. **伸手向服务器“要东西”（GET）**：拉取实时下载量、全服排行榜、评论列表、图片/PDF 文件，甚至一边收一边显示 AI 打字机回复。
-2. **把新东西“塞进”服务器硬盘（POST）**：把访客留言、游戏分数、本地上传的头像写进远方数据库，刷新不丢、换手机也能看到。
+1. **Pull data from a server (`GET`)**: fetch live stats, leaderboards, comments, images/PDFs, or stream AI responses token by token.
+2. **Push data to a server (`POST` / `PUT` / `PATCH` / `DELETE`)**: submit forms, save scores, or upload files straight to your backend.
 
 ---
 
-## 🤔 浏览器自带 `fetch`，为什么要用 `kf` 完全替代它？
+## 🤔 Why Replace Native `fetch` with `kf`?
 
-原生 `fetch` 就像毛坯房，直接裸用处处是坑：
+Native `fetch` works, but using it raw comes with sharp edges:
 
-* **手机进电梯 / 断网 / 服务器卡死**：原生 `fetch` 默认无限干等，网页永远转圈。  
-  👉 **`kf` 自带秒表 + 弱网重试**：默认 10 秒自动掐断超时连接；传 `retry: 2` 还能在断网或 502/503 抽风时自动重发。
-* **服务器崩了（500）或没登录（401）**：只要网线没断，原生 `fetch` 居然当成“成功”，不进 `catch`。  
-  👉 **`kf` 自动开箱验货**：非 2xx 立刻抛出结构化的 `kf.Error`，状态码（`err.status`）、响应头（`err.headers`）和后端报错信息一个不丢。
-* **每次收发都要手动打包拆箱**：发 JSON 要写 `JSON.stringify` 和请求头，收数据又要写第二遍 `await res.json()`。  
-  👉 **`kf` 全格式通吃**：普通对象自动转 JSON，传文件（`FormData`）自动原样放行；下载图片/PDF 用 `blob`，接 AI 流式输出用 `raw`，原生 `fetch` 能干的它全能干。
+* **Flaky networks or hung servers**: native `fetch` has no default timeout and can hang indefinitely.  
+  👉 **`kf` includes a built-in timeout + smart retry**: aborts after 10 seconds by default; pass `retry: 2` to automatically retry on network failures, timeouts, `429`, or `5xx` responses (only idempotent methods retry by default to prevent duplicate `POST` submissions).
+* **HTTP 401 / 500 errors don't reject**: as long as the server replies, native `fetch` treats `500 Internal Server Error` as "success".  
+  👉 **`kf` throws structured `kf.Error` instances**: any non-2xx response rejects immediately with `err.status`, `err.headers`, `err.data`, `err.url`, and `err.cause`—including nested API error formats like `{ error: { message } }`.
+* **Repetitive boilerplate on every call**: manually calling `JSON.stringify`, setting `Content-Type`, and awaiting `res.json()` twice.  
+  👉 **`kf` handles every payload type automatically**: plain objects/arrays serialize to JSON; `FormData` passes through untouched without header collisions; binary downloads use `blob` / `arrayBuffer`; streaming uses `raw`.
 
-### 一眼看懂差别
+### At a Glance
 
-**❌ 原生 `fetch`（每次提交数据都要写这一大段）：**
+**❌ Native `fetch`:**
 ```js
 const controller = new AbortController();
 setTimeout(() => controller.abort(), 10000);
@@ -52,56 +57,57 @@ setTimeout(() => controller.abort(), 10000);
 const res = await fetch('https://jsonplaceholder.typicode.com/posts', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ title: '你好', body: '存进服务器硬盘！' }),
+  body: JSON.stringify({ title: 'Hello', body: 'Saved to remote server!' }),
   signal: controller.signal,
 });
 
-if (!res.ok) throw new Error('请求失败：' + res.status);
+if (!res.ok) throw new Error('Request failed: ' + res.status);
 const result = await res.json();
 ```
 
-**✅ 使用 `kf`（一行搞定，全自动兜底）：**
+**✅ With `kf`:**
 ```js
 import kf from './kuaifetch.js';
 
 const result = await kf.post('https://jsonplaceholder.typicode.com/posts', {
-  title: '你好',
-  body: '存进服务器硬盘！',
+  title: 'Hello',
+  body: 'Saved to remote server!',
 });
 ```
 
 ---
 
-## 🚀 30 秒直接跑起来
+## 🚀 Quick Start (30 Seconds)
 
-零构建、零依赖，只需要引入 **`kf`** 这一个名字，所有功能全挂在它身上。
+Zero build step, zero dependencies. Just import **`kf`**—everything hangs right off it.
 
-### 方式一：纯 HTML 网页直接体验（复制即跑，连接真实公网服务器）
+### Option 1: Drop directly into HTML via CDN
 
 ```html
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>kf 快速体验</title>
+  <title>kf Quick Start</title>
 </head>
 <body>
-  <button id="btn">向远方服务器要一条真实数据</button>
-  <pre id="output">等待点击...</pre>
+  <button id="btn">Fetch live data from a remote server</button>
+  <pre id="output">Click the button...</pre>
 
   <script type="module">
-    import kf from 'https://cdn.jsdelivr.net/gh/GallantTarry/kuaifetch@main/kuaifetch.js';
+    // In production, pin a release tag instead of @main, e.g. @1.0.0
+    import kf from 'https://cdn.jsdelivr.net/gh/GallantTarry/kuaifetch@main/kuaifetch.min.js';
 
     document.getElementById('btn').onclick = async () => {
       const output = document.getElementById('output');
-      output.textContent = '正在向远方服务器发请求...';
+      output.textContent = 'Requesting...';
 
       try {
-        // 最简用法：像原生 fetch 一样直接调 kf(url)
+        // Call kf(url) directly just like native fetch
         const user = await kf('https://jsonplaceholder.typicode.com/users/1');
         output.textContent = JSON.stringify(user, null, 2);
       } catch (err) {
-        output.textContent = `出错了（状态码 ${err.status}）：${err.message}`;
+        output.textContent = `Error (status ${err.status}): ${err.message}`;
       }
     };
   </script>
@@ -109,9 +115,9 @@ const result = await kf.post('https://jsonplaceholder.typicode.com/posts', {
 </html>
 ```
 
-### 方式二：放进本地项目或 Node.js（18+）里用
+### Option 2: Local Project or Node.js (18+)
 
-把 `kuaifetch.js`（想要编辑器弹出中文代码提示就顺手带上 `kuaifetch.d.ts`）放进项目目录即可：
+Copy `kuaifetch.js` (or `kuaifetch.min.js`, plus `kuaifetch.d.ts` for IDE autocomplete) into your project:
 
 ```js
 import kf from './kuaifetch.js';
@@ -122,55 +128,55 @@ console.log(quote);
 
 ---
 
-## 📖 全场景抄作业（从日常拉数据到 AI 流式输出）
+## 📖 Recipes for Every Scenario
 
-### 1. 要数据（GET）& 自动拼查询参数
+### 1. GET Requests & Automatic Query Params
 
 ```js
-// 最简写法：直接调用 kf(url)
+// Shorthand: call kf(url) directly
 const user = await kf('https://jsonplaceholder.typicode.com/users/1');
 
-// 自动拼成 ?page=1&limit=20（null / undefined 自动跳过）
+// Automatically builds ?page=1&limit=20 (skips null and undefined)
 const list = await kf('https://jsonplaceholder.typicode.com/posts', {
   params: { page: 1, limit: 20, keyword: null },
 });
 ```
 
-### 2. 存数据 / 删数据（POST / PUT / PATCH / DEL）
+### 2. Create / Update / Delete Data (`POST` / `PUT` / `PATCH` / `DEL`)
 
 ```js
-// 提交对象，自动转 JSON 并加 Content-Type
+// Plain objects are auto-serialized to JSON with Content-Type: application/json
 const created = await kf.post('https://jsonplaceholder.typicode.com/posts', {
-  title: '我的第一篇文章',
-  body: '你好世界',
+  title: 'My First Post',
+  body: 'Hello world',
 });
 
-// 删除数据（提供 del 极简写法）
+// Delete a resource (`del` is a shorthand alias for `delete`)
 await kf.del('https://jsonplaceholder.typicode.com/posts/1');
 ```
 
-### 3. 上传文件 & 下载二进制图片/PDF
+### 3. File Uploads & Binary Downloads
 
 ```js
-// 上传本地文件：FormData 自动原样放行，不会被强行改成 JSON
+// Upload files: FormData passes through untouched (default Content-Type is cleared automatically)
 const form = new FormData();
 form.append('avatar', fileInput.files[0]);
 await kf.post('http://localhost:3000/api/upload', form);
 
-// 下载真实图片或 PDF：传 responseType: 'blob'，二进制不乱码
+// Download images or PDFs without corruption
 const blob = await kf('https://httpbin.org/image/png', { responseType: 'blob' });
 const imgUrl = URL.createObjectURL(blob);
 ```
 
-### 4. AI 打字机流式输出 & 手动取消
+### 4. AI Streaming Output & Manual Cancellation
 
 ```js
 const ac = new AbortController();
 
-// 传 responseType: 'raw' 直接拿原始流，边收边显示
+// Pass responseType: 'raw' to get the native Response stream
 const res = await kf('https://httpbin.org/stream/3', {
   responseType: 'raw',
-  signal: ac.signal, // 随时可调用 ac.abort() 停止生成
+  signal: ac.signal, // Call ac.abort() anytime to cancel
 });
 
 const reader = res.body.getReader();
@@ -180,13 +186,16 @@ while (true) {
   if (done) break;
   console.log(decoder.decode(value, { stream: true }));
 }
+const tail = decoder.decode();
+if (tail) console.log(tail);
 ```
 
-### 5. 弱网自动重试 & 捕获结构化错误
+### 5. Automatic Retries & Structured Error Handling
 
 ```js
 try {
-  // 遇到断网、超时、429 或 5xx 自动重试 2 次；单次限时 3 秒
+  // Retries up to 2 times on network errors, timeouts, 429, or 5xx
+  // Defaults to idempotent methods (GET/HEAD/OPTIONS/PUT/DELETE) to avoid duplicate POSTs
   const data = await kf('https://httpbin.org/delay/5', {
     timeout: 3000,
     retry: 2,
@@ -194,14 +203,14 @@ try {
   console.log(data);
 } catch (err) {
   if (err instanceof kf.Error) {
-    console.log('原因:', err.message); // 例如 "请求超时 (3000ms)" 或 "请求已取消"
-    console.log('状态码:', err.status); // 404 / 500；断网、超时或取消为 0
-    console.log('后端原文:', err.data);
+    console.log('Message:', err.message); // e.g. "Request timed out (3000ms)" or "Request aborted"
+    console.log('Status:', err.status);   // HTTP status, or 0 for network/timeout/abort
+    console.log('Payload:', err.data);
   }
 }
 ```
 
-### 6. 给整个网站配一个“专属收发室”（`kf.create`）
+### 6. Dedicated API Client Instance (`kf.create`)
 
 ```js
 import kf from './kuaifetch.js';
@@ -210,90 +219,95 @@ export const api = kf.create({
   baseURL: 'http://localhost:3000/api',
   timeout: 8000,
   retry: 1,
-  // 每次出门前自动塞入登录凭证
+  // Inject auth headers before every request
   onRequest(config) {
     const token = localStorage.getItem('token');
     if (token) config.headers.set('Authorization', `Bearer ${token}`);
   },
-  // 任意接口出错统一处理
+  // Global error handler
   onError(err) {
-    if (err.status === 401) alert('登录已过期，请重新登录');
+    if (err.status === 401) alert('Session expired, please log in again');
   },
 });
 
-// 子实例同样支持极简写法
 const posts = await api('/posts');
-await api.post('/posts', { title: '新动态' });
+await api.post('/posts', { title: 'New Update' });
 await api.del('/posts/1');
 ```
 
 ---
 
-## 📚 `kf` 速查表
+## 📚 API Reference
 
-### 方法一览
+### Methods
 
-| 写法 | 作用 |
+| Method | Description |
 | :--- | :--- |
-| `kf(url, opts?)` | 像原生 `fetch` 一样直接发请求（默认 GET） |
-| `kf.get(url, opts?)` | 拉取数据 |
-| `kf.post(url, body?, opts?)` | 提交数据 / 上传文件 |
-| `kf.put(url, body?, opts?)` | 全量更新数据 |
-| `kf.patch(url, body?, opts?)` | 局部更新数据 |
-| `kf.del(url, opts?)` / `kf.delete(...)` | 删除数据 |
-| `kf.head(url, opts?)` | 只拿响应头（如查文件大小、分页总数） |
-| `kf.create(defaults?)` | 创建独立的配置实例 |
-| `kf.Error` | 结构化错误类，用于 `err instanceof kf.Error` |
+| `kf(url, opts?)` | Call directly like native `fetch` (defaults to `GET`) |
+| `kf.get(url, opts?)` | Send a `GET` request |
+| `kf.post(url, body?, opts?)` | Send a `POST` request (JSON or `FormData`) |
+| `kf.put(url, body?, opts?)` | Send a `PUT` request |
+| `kf.patch(url, body?, opts?)` | Send a `PATCH` request |
+| `kf.del(url, opts?)` / `kf.delete(...)` | Send a `DELETE` request |
+| `kf.head(url, opts?)` | Send a `HEAD` request (defaults to `responseType: 'raw'` to inspect headers) |
+| `kf.create(defaults?)` | Create an isolated client instance |
+| `kf.Error` | Structured `KuaiError` class for `err instanceof kf.Error` |
 
-### 常用配置项（兼容原生 `fetch` 的所有选项，如 `credentials`、`signal`、`cache`）
+### Options (also supports all native `fetch` options such as `credentials`, `signal`, `cache`)
 
-| 参数 | 默认值 | 说明 |
+| Option | Default | Description |
 | :--- | :--- | :--- |
-| `params` | `undefined` | 自动拼到 URL 末尾的查询参数 |
-| `timeout` | `10000` | 超时毫秒数，`0` 表示关闭超时 |
-| `responseType` | `'auto'` | 可选 `'auto'` / `'json'` / `'text'` / `'blob'` / `'arrayBuffer'` / `'raw'` |
-| `retry` | `0` | 断网、超时、429 或 5xx 时的自动重试次数 |
-| `retryDelay` | `300` | 重试基础间隔毫秒数（逐次递增） |
+| `params` | `undefined` | Query parameters appended to the URL |
+| `timeout` | `10000` | Timeout in milliseconds (`0` disables timeout) |
+| `responseType` | `'auto'` | `'auto'` \| `'json'` \| `'text'` \| `'blob'` \| `'arrayBuffer'` \| `'raw'` |
+| `retry` | `0` | Retry attempts on network errors, timeouts, `429`, or `5xx` |
+| `retryDelay` | `300` | Base retry delay in milliseconds (scales linearly per attempt) |
+| `retryMethods` | `['GET','HEAD','OPTIONS','PUT','DELETE']` | Allowed HTTP methods for automatic retry |
 
 ---
 
-## 📁 仓库文件说明
+## 📁 Repository Structure
 
-真正运行的核心代码**只有 `kuaifetch.js` 这一个文件**，其余都是辅助配件：
+Only **`kuaifetch.js`** (or **`kuaifetch.min.js`**) is needed at runtime—everything else is tooling, types, and tests:
 
-| 文件 | 作用 |
+| File | Purpose |
 | :--- | :--- |
-| `kuaifetch.js` | **唯一的核心本体**，网页实际运行的就是它 |
-| `kuaifetch.d.ts` | 给编辑器看的**中文说明书**，敲 `kf.` 自动弹出参数提示 |
-| `package.json` | 仓库的“身份证”与测试命令配置 |
-| `test.mjs` | 本地离线质检（13 项测试，断网也能毫秒级跑完） |
-| `test-live.mjs` | 真实公网服务器实测（8 项测试，直连 JSONPlaceholder / GitHub / HTTPBin） |
-| `.gitignore` | 忽略本地编辑器与系统垃圾文件 |
+| `kuaifetch.js` | Readable ESM source file |
+| `kuaifetch.min.js` | Minified ESM bundle (~3 KB) for browser/CDN usage |
+| `kuaifetch.d.ts` | TypeScript definitions for full IDE autocomplete |
+| `package.json` | Package metadata and test/build scripts |
+| `test.mjs` | Local offline test suite (18 tests, runs in milliseconds) |
+| `test-live.mjs` | Live integration tests against JSONPlaceholder, GitHub & HTTPBin (8 tests) |
+| `README.md` | English documentation |
+| `README.zh-CN.md` | Simplified Chinese documentation |
 
 ---
 
-## 🧪 运行测试（无需 `npm install`）
+## 🧪 Running Tests & Building (No `npm install` Needed)
 
-确保电脑已安装 **Node.js 18+**，在根目录终端运行：
+Requires **Node.js 18+**:
 
 ```bash
-# 1. 本地离线全量质检（13 项，毫秒级跑完）
+# 1. Run local offline tests (18 tests)
 npm test
 
-# 2. 真实公网服务器实测（8 项，会打印真实远方服务器返回的数据）
+# 2. Run live public server integration tests (8 tests)
 npm run test:live
+
+# 3. Rebuild kuaifetch.min.js from kuaifetch.js
+npm run build
 ```
 
 ---
 
-## ❓ 新手最常踩的 3 个坑
+## ❓ 3 Common Pitfalls
 
-1. **双击本地 `index.html` 打开报错？**  
-   浏览器安全机制禁止 `file://` 直接加载 `type="module"`。用 WebStorm 右上角浏览器预览，或在终端运行 `npx serve` 后打开 `http://localhost:...` 即可。
-2. **请求别人网站报红字 `CORS policy`？**  
-   这是浏览器的同源防盗门，不是 `kf` 的 Bug。用你自己的后端或 Cloudflare Worker 转发并加上 `Access-Control-Allow-Origin` 放行头即可。
-3. **想在 HTML 按钮里直接写 `<button onclick="test()">`？**  
-   在 `<script type="module">` 里顺手挂一句 `window.kf = kf;` 就能在全局直接调用。
+1. **Opening `index.html` via double-click (`file://`) fails?**  
+   Browsers block ES modules (`type="module"`) over `file://`. Serve the folder over HTTP using your IDE preview or `npx serve`.
+2. **Seeing a red `CORS policy` error when calling third-party sites?**  
+   That is the browser's Same-Origin Policy, not a `kf` bug. Proxy the request through your own backend or a Cloudflare Worker with `Access-Control-Allow-Origin` headers.
+3. **Want to call `kf` from inline HTML handlers like `<button onclick="test()">`?**  
+   Expose it globally inside your `<script type="module">` block with `window.kf = kf;`.
 
 ---
 

@@ -2,64 +2,63 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import kf from './kuaifetch.js';
 
-describe('🌐 KuaiFetch 真实公网服务器实测', () => {
-  it('1. [JSONPlaceholder] GET 真实拉取一条用户数据', async () => {
+describe('🌐 KuaiFetch live integration tests', () => {
+  it('1. [JSONPlaceholder] GET fetches a live user record', async () => {
     const user = await kf('https://jsonplaceholder.typicode.com/users/1');
-    console.log('   👉 远方服务器返回用户:', user.name, '|', user.email);
+    console.log('   👉 User:', user.name, '|', user.email);
     assert.equal(user.id, 1);
     assert.ok(user.name);
   });
 
-  it('2. [JSONPlaceholder] POST 真实提交一条新文章并拿到回执 ID', async () => {
+  it('2. [JSONPlaceholder] POST creates a post and returns an ID', async () => {
     const receipt = await kf.post('https://jsonplaceholder.typicode.com/posts', {
-      title: '来自 KuaiFetch 的实测',
+      title: 'KuaiFetch Live Test',
       body: 'Hello Real Server!',
       userId: 1,
     });
-    console.log('   👉 远方服务器分配的新 ID:', receipt.id);
-    assert.equal(receipt.title, '来自 KuaiFetch 的实测');
+    console.log('   👉 Created ID:', receipt.id);
+    assert.equal(receipt.title, 'KuaiFetch Live Test');
     assert.ok(receipt.id);
   });
 
-  it('3. [JSONPlaceholder] DELETE 真实发送删除请求', async () => {
+  it('3. [JSONPlaceholder] DELETE sends a deletion request', async () => {
     await kf.del('https://jsonplaceholder.typicode.com/posts/1');
-    console.log('   👉 删除请求已成功送达远方服务器');
+    console.log('   👉 DELETE request delivered');
   });
 
-  it('4. [JSONPlaceholder] 访问不存在的地址，精准捕获 404 kf.Error', async () => {
+  it('4. [JSONPlaceholder] Captures 404 as structured kf.Error', async () => {
     await assert.rejects(
-      () => kf('https://jsonplaceholder.typicode.com/users/999999'),
-      (err) => {
-        console.log(`   👉 成功拦截真实报错: status=${err.status}, msg=${err.message}`);
-        assert.ok(err instanceof kf.Error);
-        assert.equal(err.status, 404);
-        return true;
-      }
+        () => kf('https://jsonplaceholder.typicode.com/users/999999'),
+        (err) => {
+          console.log(`   👉 Caught 404: status=${err.status}, msg=${err.message}`);
+          assert.ok(err instanceof kf.Error);
+          assert.equal(err.status, 404);
+          return true;
+        }
     );
   });
 
-  it('5. [GitHub API] GET 真实拉取纯文本格言', async () => {
+  it('5. [GitHub API] GET fetches plain text quote', async () => {
     const quote = await kf('https://api.github.com/zen', {
       headers: { 'User-Agent': 'KuaiFetch-Test' },
     });
-    console.log('   👉 GitHub 服务器返回格言:', quote);
+    console.log('   👉 GitHub Zen:', quote);
     assert.equal(typeof quote, 'string');
     assert.ok(quote.length > 0);
   });
 
-  it('6. [HTTPBin] 真实下载一张 PNG 二进制图片并校验文件头', async () => {
+  it('6. [HTTPBin] Downloads a PNG binary and verifies magic header', async () => {
     const buf = await kf('https://httpbin.org/image/png', {
       responseType: 'arrayBuffer',
       timeout: 15000,
       retry: 2,
     });
     const header = [...new Uint8Array(buf).slice(0, 4)];
-    console.log(`   👉 成功下载真实 PNG 图片，大小: ${buf.byteLength} 字节，文件头:`, header);
-    // 所有合法 PNG 文件的前 4 个字节固定为 [137, 80, 78, 71]
+    console.log(`   👉 Downloaded PNG (${buf.byteLength} bytes), header:`, header);
     assert.deepEqual(header, [0x89, 0x50, 0x4e, 0x47]);
   });
 
-  it('7. [HTTPBin] 真实流式逐块读取数据（模拟 AI 打字机）', async () => {
+  it('7. [HTTPBin] Reads chunked streaming response', async () => {
     const res = await kf('https://httpbin.org/stream/3', {
       responseType: 'raw',
       timeout: 15000,
@@ -76,22 +75,23 @@ describe('🌐 KuaiFetch 真实公网服务器实测', () => {
       chunks += 1;
       text += decoder.decode(value, { stream: true });
     }
+    text += decoder.decode();
 
     const lines = text.trim().split('\n');
-    console.log(`   👉 流式接收完毕，共收到 ${chunks} 个数据块、${lines.length} 行 JSON`);
+    console.log(`   👉 Stream done: ${chunks} chunks,${lines.length} JSON lines`);
     assert.equal(lines.length, 3);
   });
 
-  it('8. [HTTPBin] 真实慢接口超时熔断（服务器 5 秒才回，1.5 秒强制掐断）', async () => {
+  it('8. [HTTPBin] Aborts slow endpoint on timeout', async () => {
     await assert.rejects(
-      () => kf('https://httpbin.org/delay/5', { timeout: 1500 }),
-      (err) => {
-        console.log('   👉 真实超时拦截成功:', err.message);
-        assert.ok(err instanceof kf.Error);
-        assert.equal(err.status, 0);
-        assert.match(err.message, /请求超时/);
-        return true;
-      }
+        () => kf('https://httpbin.org/delay/5', { timeout: 1500 }),
+        (err) => {
+          console.log('   👉 Timeout caught:', err.message);
+          assert.ok(err instanceof kf.Error);
+          assert.equal(err.status, 0);
+          assert.match(err.message, /Request timed out/);
+          return true;
+        }
     );
   });
 });
