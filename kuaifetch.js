@@ -1,4 +1,5 @@
 const DEFAULT_RETRY_METHODS = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE'];
+const MAX_RETRY_AFTER_MS = 30000;
 
 /**
  * Structured HTTP error preserving status code, parsed payload, response headers, and cause.
@@ -12,6 +13,23 @@ export class KuaiError extends Error {
     this.headers = headers;
     this.url = url;
   }
+}
+
+/**
+ * Parse Retry-After header (seconds or HTTP-date) into milliseconds, capped at MAX_RETRY_AFTER_MS.
+ */
+function parseRetryAfter(headers) {
+  const value = headers?.get('retry-after')?.trim();
+  if (!value) return null;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  }
+  const dateMs = Date.parse(value) - Date.now();
+  if (Number.isFinite(dateMs) && dateMs > 0) {
+    return Math.min(dateMs, MAX_RETRY_AFTER_MS);
+  }
+  return null;
 }
 
 /**
@@ -43,20 +61,20 @@ export function createKuaiFetch(defaults = {}) {
       ...rest
     } = options;
 
-    const finalMethod = (method || optMethod || 'GET').toUpperCase();
+    const initialMethod = (method || optMethod || 'GET').toUpperCase();
     const pathStr = String(path);
 
     // 1. Resolve baseURL and append query params
     const cleanBase = baseURL.replace(/\/+$/, '');
-    const rawUrl = /^https?:\/\//i.test(pathStr)
-        ? pathStr
-        : baseURL
-            ? (!pathStr
-                ? cleanBase
-                : /^[?#]/.test(pathStr)
-                    ? `${cleanBase}${pathStr}`
-                    : `${cleanBase}/${pathStr.replace(/^\/+/, '')}`)
-            : pathStr;
+    const rawUrl = /^(?:https?:)?\/\//i.test(pathStr)
+      ? pathStr
+      : baseURL
+        ? (!pathStr
+            ? cleanBase
+            : /^[?#]/.test(pathStr)
+              ? `${cleanBase}${pathStr}`
+              : `${cleanBase}/${pathStr.replace(/^\/+/, '')}`)
+        : pathStr;
 
     const urlObj = new URL(rawUrl, globalThis.location?.href || 'http://localhost');
     if (params) {
@@ -73,28 +91,42 @@ export function createKuaiFetch(defaults = {}) {
 
     let finalBody = body;
     const isJsonBody = body != null && (
-        Array.isArray(body) ||
-        Object.getPrototypeOf(body) === Object.prototype ||
-        Object.getPrototypeOf(body) === null
+      Array.isArray(body) ||
+      Object.getPrototypeOf(body) === Object.prototype ||
+      Object.getPrototypeOf(body) === null
     );
+    const isAutoContentTypeBody =
+      (typeof FormData !== 'undefined' && body instanceof FormData) ||
+      (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) ||
+      (typeof Blob !== 'undefined' && body instanceof Blob && Boolean(body.type));
+
     if (isJsonBody) {
       if (!mergedHeaders.has('Content-Type')) mergedHeaders.set('Content-Type', 'application/json');
       finalBody = JSON.stringify(body);
-    } else if (
-        typeof FormData !== 'undefined'
-        && body instanceof FormData
-        && !explicitHeaders?.has('Content-Type')
-    ) {
+    } else if (isAutoContentTypeBody && !explicitHeaders?.has('Content-Type')) {
       mergedHeaders.delete('Content-Type');
     }
 
     // 3. Before-request hook
-    let config = { method: finalMethod, headers: mergedHeaders, body: finalBody, ...rest };
-    if (onRequest) config = (await onRequest(config, finalUrl)) || config;
+    let config = { method: initialMethod, headers: mergedHeaders, body: finalBody, ...rest };
+    if (onRequest) {
+      try {
+        config = (await onRequest(config, finalUrl)) || config;
+      } catch (err) {
+        const kuaiErr = err instanceof KuaiError
+          ? err
+          : new KuaiError(err?.message || 'onRequest hook failed', { status: 0, url: finalUrl, cause: err });
+        onError?.(kuaiErr);
+        throw kuaiErr;
+      }
+    }
+
+    const finalMethod = String(config.method || initialMethod).toUpperCase();
+    config = { ...config, method: finalMethod };
 
     const userSignal = config.signal;
     const ms = reqTimeout ?? timeout;
-    const retryMethodSet = new Set(retryMethods.map(m => String(m).toUpperCase()));
+    const retryMethodSet = new Set(retryMethods.map((m) => String(m).toUpperCase()));
 
     // 4. Execution engine with timeout circuit-breaker & retry
     for (let attempt = 0; attempt <= retry; attempt++) {
@@ -120,17 +152,17 @@ export function createKuaiFetch(defaults = {}) {
             try { errData = JSON.parse(errText); } catch { /* keep raw text */ }
           }
           const rawMsg = errData && typeof errData === 'object'
-              ? (typeof errData.message === 'string' && errData.message)
+            ? (typeof errData.message === 'string' && errData.message)
               || (typeof errData.error === 'string' && errData.error)
               || (typeof errData.error?.message === 'string' && errData.error.message)
-              : '';
+            : '';
           const msg = rawMsg || `HTTP ${res.status} ${res.statusText}`.trim();
           throw new KuaiError(msg, { status: res.status, data: errData, headers: res.headers, url: finalUrl });
         }
 
         // 5. Response parsing by requested responseType
         if (responseType === 'raw') {
-          keepSignalAlive = true;
+          if (finalMethod !== 'HEAD' && res.body) keepSignalAlive = true;
           return res;
         }
         if (res.status === 204 || finalMethod === 'HEAD') return null;
@@ -141,6 +173,7 @@ export function createKuaiFetch(defaults = {}) {
           try {
             return await res.json();
           } catch (parseErr) {
+            if (!(parseErr instanceof SyntaxError)) throw parseErr;
             throw new KuaiError(`Failed to parse JSON response: ${parseErr.message}`, {
               status: res.status,
               headers: res.headers,
@@ -158,29 +191,40 @@ export function createKuaiFetch(defaults = {}) {
         return text;
       } catch (err) {
         const isManualAbort = Boolean(userSignal?.aborted);
-        const isParseError = err instanceof SyntaxError;
+        const isParseError = err instanceof SyntaxError
+          || (err instanceof KuaiError && err.cause instanceof SyntaxError);
         const kuaiErr = err instanceof KuaiError
-            ? err
-            : new KuaiError(
-                timedOut ? `Request timed out (${ms}ms)` : isManualAbort ? 'Request aborted' : err.message,
-                { status: 0, url: finalUrl, cause: err }
+          ? err
+          : new KuaiError(
+              timedOut ? `Request timed out (${ms}ms)` : isManualAbort ? 'Request aborted' : (err?.message || String(err)),
+              { status: 0, url: finalUrl, cause: err }
             );
 
         const canRetry = !isManualAbort
-            && !isParseError
-            && retryMethodSet.has(finalMethod)
-            && attempt < retry
-            && (kuaiErr.status === 0 || kuaiErr.status === 429 || kuaiErr.status >= 500);
+          && !isParseError
+          && retryMethodSet.has(finalMethod)
+          && attempt < retry
+          && (kuaiErr.status === 0 || kuaiErr.status === 429 || kuaiErr.status >= 500);
 
         if (canRetry) {
+          const delay = parseRetryAfter(kuaiErr.headers) ?? (retryDelay * (attempt + 1));
           await new Promise((resolve) => {
             const t = setTimeout(() => {
               userSignal?.removeEventListener('abort', onAbort);
               resolve();
-            }, retryDelay * (attempt + 1));
+            }, delay);
             const onAbort = () => { clearTimeout(t); resolve(); };
             userSignal?.addEventListener('abort', onAbort, { once: true });
           });
+          if (userSignal?.aborted) {
+            const abortErr = new KuaiError('Request aborted', {
+              status: 0,
+              url: finalUrl,
+              cause: userSignal.reason,
+            });
+            onError?.(abortErr);
+            throw abortErr;
+          }
           continue;
         }
         onError?.(kuaiErr);

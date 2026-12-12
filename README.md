@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-> **An automatic "mailroom" built for the web** — ~150 lines of source code, zero dependencies, a drop-in upgrade over native `fetch`.  
+> **An automatic "mailroom" built for the web** — ~250 lines of source code, zero dependencies, a drop-in upgrade over native `fetch`.  
 > Remember just two letters — **`kf`** — to exchange data safely and cleanly between browsers/Node.js and remote servers.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
@@ -41,11 +41,11 @@ flowchart LR
 Native `fetch` works, but using it raw comes with sharp edges:
 
 * **Flaky networks or hung servers**: native `fetch` has no default timeout and can hang indefinitely.  
-  👉 **`kf` includes a built-in timeout + smart retry**: aborts after 10 seconds by default; pass `retry: 2` to automatically retry on network failures, timeouts, `429`, or `5xx` responses (only idempotent methods retry by default to prevent duplicate `POST` submissions).
+  👉 **`kf` includes a built-in timeout + smart retry**: aborts after 10 seconds by default; pass `retry: 2` to automatically retry on network failures, timeouts, `429` (honoring `Retry-After`), or `5xx` responses (only idempotent methods retry by default to prevent duplicate `POST` submissions).
 * **HTTP 401 / 500 errors don't reject**: as long as the server replies, native `fetch` treats `500 Internal Server Error` as "success".  
   👉 **`kf` throws structured `kf.Error` instances**: any non-2xx response rejects immediately with `err.status`, `err.headers`, `err.data`, `err.url`, and `err.cause`—including nested API error formats like `{ error: { message } }`.
 * **Repetitive boilerplate on every call**: manually calling `JSON.stringify`, setting `Content-Type`, and awaiting `res.json()` twice.  
-  👉 **`kf` handles every payload type automatically**: plain objects/arrays serialize to JSON; `FormData` passes through untouched without header collisions; binary downloads use `blob` / `arrayBuffer`; streaming uses `raw`.
+  👉 **`kf` handles every payload type automatically**: plain objects/arrays serialize to JSON; `FormData`, `URLSearchParams`, and typed `Blob` pass through untouched without header collisions; binary downloads use `blob` / `arrayBuffer`; streaming uses `raw`.
 
 ### At a Glance
 
@@ -95,7 +95,7 @@ Zero build step, zero dependencies. Just import **`kf`**—everything hangs righ
   <pre id="output">Click the button...</pre>
 
   <script type="module">
-    // In production, pin a release tag instead of @main, e.g. @1.0.0
+    // In production, pin a release tag instead of @main, e.g. @1.0.1
     import kf from 'https://cdn.jsdelivr.net/gh/GallantTarry/kuaifetch@main/kuaifetch.min.js';
 
     document.getElementById('btn').onclick = async () => {
@@ -244,6 +244,7 @@ await api.del('/posts/1');
 | Method | Description |
 | :--- | :--- |
 | `kf(url, opts?)` | Call directly like native `fetch` (defaults to `GET`) |
+| `kf.request(method, url, opts?)` | Low-level generic request method with explicit HTTP method |
 | `kf.get(url, opts?)` | Send a `GET` request |
 | `kf.post(url, body?, opts?)` | Send a `POST` request (JSON or `FormData`) |
 | `kf.put(url, body?, opts?)` | Send a `PUT` request |
@@ -253,7 +254,7 @@ await api.del('/posts/1');
 | `kf.create(defaults?)` | Create an isolated client instance |
 | `kf.Error` | Structured `KuaiError` class for `err instanceof kf.Error` |
 
-### Options (also supports all native `fetch` options such as `credentials`, `signal`, `cache`)
+### Per-Request Options (also supports all native `fetch` options such as `credentials`, `signal`, `cache`)
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
@@ -261,8 +262,19 @@ await api.del('/posts/1');
 | `timeout` | `10000` | Timeout in milliseconds (`0` disables timeout) |
 | `responseType` | `'auto'` | `'auto'` \| `'json'` \| `'text'` \| `'blob'` \| `'arrayBuffer'` \| `'raw'` |
 | `retry` | `0` | Retry attempts on network errors, timeouts, `429`, or `5xx` |
-| `retryDelay` | `300` | Base retry delay in milliseconds (scales linearly per attempt) |
+| `retryDelay` | `300` | Base retry delay in milliseconds (scales linearly unless `Retry-After` is set) |
 | `retryMethods` | `['GET','HEAD','OPTIONS','PUT','DELETE']` | Allowed HTTP methods for automatic retry |
+
+### Instance Defaults (`kf.create(defaults)`)
+
+In addition to `timeout`, `retry`, `retryDelay`, and `retryMethods`, `kf.create()` accepts:
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `baseURL` | `''` | Base URL prepended to relative paths |
+| `headers` | `{}` | Default headers merged into every request |
+| `onRequest` | `undefined` | Async hook `(config, url) => config \| void` executed before sending |
+| `onError` | `undefined` | Global error hook `(error: KuaiError) => void` executed on final failure |
 
 ---
 
@@ -273,10 +285,10 @@ Only **`kuaifetch.js`** (or **`kuaifetch.min.js`**) is needed at runtime—every
 | File | Purpose |
 | :--- | :--- |
 | `kuaifetch.js` | Readable ESM source file |
-| `kuaifetch.min.js` | Minified ESM bundle (~3 KB) for browser/CDN usage |
+| `kuaifetch.min.js` | Minified ESM bundle (~4 KB) for browser/CDN usage |
 | `kuaifetch.d.ts` | TypeScript definitions for full IDE autocomplete |
 | `package.json` | Package metadata and test/build scripts |
-| `test.mjs` | Local offline test suite (18 tests, runs in milliseconds) |
+| `test.mjs` | Local offline test suite (23 tests, runs in milliseconds) |
 | `test-live.mjs` | Live integration tests against JSONPlaceholder, GitHub & HTTPBin (8 tests) |
 | `README.md` | English documentation |
 | `README.zh-CN.md` | Simplified Chinese documentation |
@@ -288,7 +300,7 @@ Only **`kuaifetch.js`** (or **`kuaifetch.min.js`**) is needed at runtime—every
 Requires **Node.js 18+**:
 
 ```bash
-# 1. Run local offline tests (18 tests)
+# 1. Run local offline tests (23 tests)
 npm test
 
 # 2. Run live public server integration tests (8 tests)

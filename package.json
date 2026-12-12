@@ -1,6 +1,6 @@
 {
   "name": "kuaifetch",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A tiny, zero-dependency fetch wrapper with timeout, JSON handling, and structured errors.",
   "type": "module",
   "main": "./kuaifetch.js",

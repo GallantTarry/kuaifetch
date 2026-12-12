@@ -8,7 +8,10 @@ let baseURL;
 let flakyCount = 0;
 let flakyPostCount = 0;
 let slowCount = 0;
+let slowJsonCount = 0;
 let badJsonCount = 0;
+let rateLimitCount = 0;
+let methodSwapCount = 0;
 
 before(async () => {
   server = http.createServer((req, res) => {
@@ -36,7 +39,7 @@ before(async () => {
 
     if (req.method === 'POST' && url.pathname === '/api/posts') {
       let body = '';
-      req.on('data', chunk => { body += chunk; });
+      req.on('data', (chunk) => { body += chunk; });
       req.on('end', () => {
         res.writeHead(201, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
@@ -50,10 +53,20 @@ before(async () => {
 
     if (req.method === 'POST' && url.pathname === '/api/upload') {
       let size = 0;
-      req.on('data', chunk => { size += chunk.length; });
+      req.on('data', (chunk) => { size += chunk.length; });
       req.on('end', () => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ contentType: req.headers['content-type'], size }));
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/form') {
+      let body = '';
+      req.on('data', (chunk) => { body += chunk; });
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ contentType: req.headers['content-type'], body }));
       });
       return;
     }
@@ -105,6 +118,17 @@ before(async () => {
       return;
     }
 
+    if (req.method === 'GET' && url.pathname === '/api/slow-json-body') {
+      slowJsonCount += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.write('{"partial":');
+      const timer = setTimeout(() => {
+        res.end('true}');
+      }, 300);
+      req.on('close', () => clearTimeout(timer));
+      return;
+    }
+
     if (req.method === 'GET' && url.pathname === '/api/file.bin') {
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'X-File-Name': 'demo.bin' });
       res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
@@ -148,22 +172,60 @@ before(async () => {
       return;
     }
 
+    if (req.method === 'GET' && url.pathname === '/api/rate-limit') {
+      rateLimitCount += 1;
+      if (rateLimitCount === 1) {
+        res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '0.06' });
+        res.end(JSON.stringify({ message: 'Too Many Requests' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, tries: rateLimitCount }));
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/method-swap') {
+      methodSwapCount += 1;
+      res.writeHead(503, { 'Content-Type': 'text/plain' });
+      res.end('Downstream Busy');
+      return;
+    }
+
     res.writeHead(404);
     res.end('Not Found');
   });
 
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
-  baseURL = `http://127.0.0.1:${port}/api`; });  after(() => { server.closeAllConnections?.(); server.close(); });  describe('KuaiFetch offline unit tests', () => { it('1. Direct calls kf(url) and kf(url, { method, body })', async () => { const user = await kf(`${baseURL}/users`, { params: { page: 1 } });
-  assert.equal(user.page, '1');
+  baseURL = `http://127.0.0.1:${port}/api`;
+});
 
-  const created = await kf(`${baseURL}/posts`, { method: 'POST', body: { title: 'direct' }, }); assert.equal(created.id, 101); assert.deepEqual(created.received, { title: 'direct' }); });  it('2. GET appends params and skips null/undefined', async () => { const data = await kf.get(`${baseURL}/users`, {
-  params: { page: 2, keyword: 'tukuai', empty: null, skip: undefined },
+after(() => {
+  server.closeAllConnections?.();
+  server.close();
 });
-  assert.equal(data.page, '2');
-  assert.equal(data.keyword, 'tukuai');
-  assert.equal(data.hasEmpty, false);
-});
+
+describe('KuaiFetch offline unit tests', () => {
+  it('1. Direct calls kf(url) and kf(url, { method, body })', async () => {
+    const user = await kf(`${baseURL}/users`, { params: { page: 1 } });
+    assert.equal(user.page, '1');
+
+    const created = await kf(`${baseURL}/posts`, {
+      method: 'POST',
+      body: { title: 'direct' },
+    });
+    assert.equal(created.id, 101);
+    assert.deepEqual(created.received, { title: 'direct' });
+  });
+
+  it('2. GET appends params and skips null/undefined', async () => {
+    const data = await kf.get(`${baseURL}/users`, {
+      params: { page: 2, keyword: 'tukuai', empty: null, skip: undefined },
+    });
+    assert.equal(data.page, '2');
+    assert.equal(data.keyword, 'tukuai');
+    assert.equal(data.hasEmpty, false);
+  });
 
   it('3. POST serializes plain objects to JSON and sets Content-Type', async () => {
     const api = kf.create({ baseURL });
@@ -191,43 +253,43 @@ before(async () => {
   it('6. Non-2xx throws structured kf.Error with status, headers, and message', async () => {
     const api = kf.create({ baseURL });
     await assert.rejects(
-        () => api('/error-json'),
-        (err) => {
-          assert.ok(err instanceof kf.Error);
-          assert.equal(err.status, 400);
-          assert.equal(err.message, 'Invalid parameter');
-          assert.equal(err.data.code, 'BAD_PARAM');
-          assert.equal(err.headers.get('x-trace-id'), 'err-400');
-          return true;
-        }
+      () => api('/error-json'),
+      (err) => {
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.status, 400);
+        assert.equal(err.message, 'Invalid parameter');
+        assert.equal(err.data.code, 'BAD_PARAM');
+        assert.equal(err.headers.get('x-trace-id'), 'err-400');
+        return true;
+      }
     );
   });
 
   it('7. 502 HTML error pages fall back to text without SyntaxError', async () => {
     const api = kf.create({ baseURL });
     await assert.rejects(
-        () => api('/error-html'),
-        (err) => {
-          assert.ok(err instanceof kf.Error);
-          assert.equal(err.status, 502);
-          assert.equal(err.message, 'HTTP 502 Bad Gateway');
-          assert.match(err.data, /502 Bad Gateway/);
-          return true;
-        }
+      () => api('/error-html'),
+      (err) => {
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.status, 502);
+        assert.equal(err.message, 'HTTP 502 Bad Gateway');
+        assert.match(err.data, /502 Bad Gateway/);
+        return true;
+      }
     );
   });
 
   it('8. Aborts requests exceeding timeout with a timeout message', async () => {
     const api = kf.create({ baseURL, timeout: 60 });
     await assert.rejects(
-        () => api('/slow'),
-        (err) => {
-          assert.ok(err instanceof kf.Error);
-          assert.equal(err.status, 0);
-          assert.match(err.message, /Request timed out/);
-          assert.ok(err.cause);
-          return true;
-        }
+      () => api('/slow'),
+      (err) => {
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.status, 0);
+        assert.match(err.message, /Request timed out/);
+        assert.ok(err.cause);
+        return true;
+      }
     );
   });
 
@@ -292,12 +354,12 @@ before(async () => {
     setTimeout(() => ac.abort(), 30);
 
     await assert.rejects(
-        () => api('/slow', { signal: ac.signal }),
-        (err) => {
-          assert.ok(err instanceof kf.Error);
-          assert.equal(err.message, 'Request aborted');
-          return true;
-        }
+      () => api('/slow', { signal: ac.signal }),
+      (err) => {
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.message, 'Request aborted');
+        return true;
+      }
     );
     assert.equal(slowCount, 1);
   });
@@ -305,13 +367,13 @@ before(async () => {
   it('14. Extracts nested error.message payloads instead of [object Object]', async () => {
     const api = kf.create({ baseURL });
     await assert.rejects(
-        () => api('/error-nested'),
-        (err) => {
-          assert.ok(err instanceof kf.Error);
-          assert.equal(err.status, 401);
-          assert.equal(err.message, 'Invalid API key');
-          return true;
-        }
+      () => api('/error-nested'),
+      (err) => {
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.status, 401);
+        assert.equal(err.message, 'Invalid API key');
+        return true;
+      }
     );
   });
 
@@ -332,12 +394,12 @@ before(async () => {
     const api = kf.create({ baseURL, retry: 2, retryDelay: 20 });
 
     await assert.rejects(
-        () => api.post('/flaky-post', { order: 1 }),
-        (err) => {
-          assert.ok(err instanceof kf.Error);
-          assert.equal(err.status, 503);
-          return true;
-        }
+      () => api.post('/flaky-post', { order: 1 }),
+      (err) => {
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.status, 503);
+        return true;
+      }
     );
     assert.equal(flakyPostCount, 1);
 
@@ -352,14 +414,14 @@ before(async () => {
     const api = kf.create({ baseURL, retry: 2, retryDelay: 20 });
 
     await assert.rejects(
-        () => api('/bad-json', { responseType: 'json' }),
-        (err) => {
-          assert.ok(err instanceof kf.Error);
-          assert.equal(err.status, 200);
-          assert.match(err.message, /Failed to parse JSON response/);
-          assert.ok(err.cause instanceof SyntaxError);
-          return true;
-        }
+      () => api('/bad-json', { responseType: 'json' }),
+      (err) => {
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.status, 200);
+        assert.match(err.message, /Failed to parse JSON response/);
+        assert.ok(err.cause instanceof SyntaxError);
+        return true;
+      }
     );
     assert.equal(badJsonCount, 1);
   });
@@ -372,5 +434,110 @@ before(async () => {
     const res2 = await api('?page=9');
     assert.equal(res2.root, true);
     assert.equal(res2.page, '9');
+  });
+
+  it('19. Timeout while reading responseType: json body reports timeout (status 0) and retries', async () => {
+    slowJsonCount = 0;
+    const api = kf.create({ baseURL, timeout: 60, retry: 1, retryDelay: 10 });
+
+    await assert.rejects(
+      () => api('/slow-json-body', { responseType: 'json' }),
+      (err) => {
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.status, 0);
+        assert.match(err.message, /Request timed out/);
+        return true;
+      }
+    );
+    assert.equal(slowJsonCount, 2);
+  });
+
+  it('20. Aborting during retryDelay stops immediately without another fetch attempt', async () => {
+    flakyCount = 0;
+    const api = kf.create({ baseURL });
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 40);
+
+    await assert.rejects(
+      () => api('/flaky', { retry: 2, retryDelay: 300, signal: ac.signal }),
+      (err) => {
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.status, 0);
+        assert.equal(err.message, 'Request aborted');
+        return true;
+      }
+    );
+    assert.equal(flakyCount, 1);
+  });
+
+  it('21. Respects config.method mutated in onRequest and routes onRequest errors to onError', async () => {
+    methodSwapCount = 0;
+    const api = kf.create({
+      baseURL,
+      retry: 2,
+      retryDelay: 10,
+      async onRequest(config) {
+        config.method = 'POST';
+      },
+    });
+
+    await assert.rejects(
+      () => api.get('/method-swap'),
+      (err) => {
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.status, 503);
+        return true;
+      }
+    );
+    assert.equal(methodSwapCount, 1);
+
+    let hookErr = null;
+    const failingApi = kf.create({
+      baseURL,
+      async onRequest() {
+        throw new Error('Token refresh failed');
+      },
+      onError(err) {
+        hookErr = err;
+      },
+    });
+    await assert.rejects(
+      () => failingApi('/users'),
+      (err) => {
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.status, 0);
+        assert.equal(err.message, 'Token refresh failed');
+        return true;
+      }
+    );
+    assert.ok(hookErr instanceof kf.Error);
+  });
+
+  it('22. Retries 429 responses and honors Retry-After header', async () => {
+    rateLimitCount = 0;
+    const api = kf.create({ baseURL });
+    const start = Date.now();
+    const res = await api('/rate-limit', { retry: 1, retryDelay: 5 });
+    const elapsed = Date.now() - start;
+
+    assert.equal(res.ok, true);
+    assert.equal(res.tries, 2);
+    assert.ok(elapsed >= 45, `Expected Retry-After delay >= 45ms, got ${elapsed}ms`);
+  });
+
+  it('23. Supports timeout: 0 (disabled) and clears default JSON Content-Type for URLSearchParams', async () => {
+    const api = kf.create({
+      baseURL,
+      timeout: 50,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+    const slowRes = await api('/slow', { timeout: 0 });
+    assert.equal(slowRes.ok, true);
+
+    const formBody = new URLSearchParams({ a: '1', b: 'two' });
+    const formRes = await api.post('/form', formBody);
+    assert.match(formRes.contentType, /application\/x-www-form-urlencoded/);
+    assert.equal(formRes.body, 'a=1&b=two');
   });
 });

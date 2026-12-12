@@ -28,13 +28,13 @@ describe('🌐 KuaiFetch live integration tests', () => {
 
   it('4. [JSONPlaceholder] Captures 404 as structured kf.Error', async () => {
     await assert.rejects(
-        () => kf('https://jsonplaceholder.typicode.com/users/999999'),
-        (err) => {
-          console.log(`   👉 Caught 404: status=${err.status}, msg=${err.message}`);
-          assert.ok(err instanceof kf.Error);
-          assert.equal(err.status, 404);
-          return true;
-        }
+      () => kf('https://jsonplaceholder.typicode.com/users/999999'),
+      (err) => {
+        console.log(`   👉 Caught 404: status=${err.status}, msg=${err.message}`);
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.status, 404);
+        return true;
+      }
     );
   });
 
@@ -78,20 +78,20 @@ describe('🌐 KuaiFetch live integration tests', () => {
     text += decoder.decode();
 
     const lines = text.trim().split('\n');
-    console.log(`   👉 Stream done: ${chunks} chunks,${lines.length} JSON lines`);
+    console.log(`   👉 Stream done: ${chunks} chunks, ${lines.length} JSON lines`);
     assert.equal(lines.length, 3);
   });
 
   it('8. [HTTPBin] Aborts slow endpoint on timeout', async () => {
     await assert.rejects(
-        () => kf('https://httpbin.org/delay/5', { timeout: 1500 }),
-        (err) => {
-          console.log('   👉 Timeout caught:', err.message);
-          assert.ok(err instanceof kf.Error);
-          assert.equal(err.status, 0);
-          assert.match(err.message, /Request timed out/);
-          return true;
-        }
+      () => kf('https://httpbin.org/delay/5', { timeout: 1500 }),
+      (err) => {
+        console.log('   👉 Timeout caught:', err.message);
+        assert.ok(err instanceof kf.Error);
+        assert.equal(err.status, 0);
+        assert.match(err.message, /Request timed out/);
+        return true;
+      }
     );
   });
 });

@@ -48,7 +48,7 @@ export interface KuaiRequestConfig extends RequestInit {
 export interface KuaiRequestOptions extends Omit<RequestInit, 'body'> {
   /** Query parameters automatically appended to the URL */
   params?: KuaiParams;
-  /** Request body: plain objects/arrays are JSON-stringified; FormData/Blob/strings pass through */
+  /** Request body: plain objects/arrays are JSON-stringified; FormData/URLSearchParams/Blob/strings pass through */
   body?: KuaiBody;
   /** Timeout in milliseconds; 0 disables timeout (default: 10000) */
   timeout?: number;
@@ -56,7 +56,7 @@ export interface KuaiRequestOptions extends Omit<RequestInit, 'body'> {
   responseType?: KuaiResponseType;
   /** Number of retries on network errors, timeouts, 429, or 5xx (default: 0) */
   retry?: number;
-  /** Base retry delay in milliseconds, scaling linearly per attempt (default: 300) */
+  /** Base retry delay in milliseconds, scaling linearly per attempt unless Retry-After is present (default: 300) */
   retryDelay?: number;
   /** HTTP methods allowed to retry automatically (default: ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE']) */
   retryMethods?: string[];
@@ -112,16 +112,21 @@ export interface KuaiFetchInstance {
   get(url: string, opts: KuaiRequestOptions & { responseType: 'text' }): Promise<string>;
   get<T = any>(url: string, opts?: KuaiRequestOptions): Promise<T>;
 
-  /** Send a HEAD request (defaults to responseType: 'raw' to inspect headers) */
+  /** Send a HEAD request (defaults to responseType: 'raw' to inspect headers; other modes return null) */
+  head(url: string, opts: KuaiRequestOptions & { responseType: Exclude<KuaiResponseType, 'raw'> }): Promise<null>;
   head(url: string, opts?: KuaiRequestOptions): Promise<Response>;
 
   /** Send a DELETE request */
   delete(url: string, opts: KuaiRequestOptions & { responseType: 'raw' }): Promise<Response>;
+  delete(url: string, opts: KuaiRequestOptions & { responseType: 'blob' }): Promise<Blob>;
+  delete(url: string, opts: KuaiRequestOptions & { responseType: 'arrayBuffer' }): Promise<ArrayBuffer>;
   delete(url: string, opts: KuaiRequestOptions & { responseType: 'text' }): Promise<string>;
   delete<T = any>(url: string, opts?: KuaiRequestOptions): Promise<T>;
 
   /** Shorthand alias for delete() */
   del(url: string, opts: KuaiRequestOptions & { responseType: 'raw' }): Promise<Response>;
+  del(url: string, opts: KuaiRequestOptions & { responseType: 'blob' }): Promise<Blob>;
+  del(url: string, opts: KuaiRequestOptions & { responseType: 'arrayBuffer' }): Promise<ArrayBuffer>;
   del(url: string, opts: KuaiRequestOptions & { responseType: 'text' }): Promise<string>;
   del<T = any>(url: string, opts?: KuaiRequestOptions): Promise<T>;
 
